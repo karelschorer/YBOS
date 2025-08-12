@@ -6,13 +6,15 @@ import { useState, useEffect, useRef } from 'react';
 interface WorkflowStepProps {
   step: WorkflowStepType;
   isSelected: boolean;
-  viewMode: 'high-level' | 'low-level';
+  viewMode: 'high-level' | 'low-level' | 'substep';
   onSelect: (step: WorkflowStepType) => void;
   onDelete: (stepId: string) => void;
   onEdit: (step: WorkflowStepType) => void;
   onPositionChange?: (stepId: string, newPosition: { x: number; y: number }) => void;
   showArrow?: boolean;
   customSize?: { width?: number; height?: number };
+  onAddSubstep?: (stepId: string) => void;
+  onViewSubsteps?: (stepId: string) => void;
 }
 
 const stepColors: Record<StepType, { bg: string; border: string; text: string }> = {
@@ -33,6 +35,8 @@ export default function WorkflowStep({
   onPositionChange,
   showArrow = false,
   customSize,
+  onAddSubstep,
+  onViewSubsteps,
 }: WorkflowStepProps) {
   const colors = stepColors[step.type];
   const [isDragging, setIsDragging] = useState(false);
@@ -177,15 +181,44 @@ export default function WorkflowStep({
         </div>
       )}
       
-      <button
-        onClick={(e) => {
-          e.stopPropagation();
-          onEdit(step);
-        }}
-        className={`${viewMode === 'low-level' ? 'text-xs px-1 py-0.5' : 'text-xs px-2 py-1'} ${colors.text} bg-white bg-opacity-20 rounded hover:bg-opacity-30 transition-colors`}
-      >
-        Modify
-      </button>
+      <div className="flex gap-1">
+        <button
+          onClick={(e) => {
+            e.stopPropagation();
+            onEdit(step);
+          }}
+          className={`${viewMode === 'low-level' ? 'text-xs px-1 py-0.5' : 'text-xs px-2 py-1'} ${colors.text} bg-white bg-opacity-20 rounded hover:bg-opacity-30 transition-colors`}
+        >
+          Modify
+        </button>
+        
+        {viewMode === 'high-level' && step.type === 'process' && onAddSubstep && (
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              onAddSubstep(step.id);
+            }}
+            className={`text-xs px-2 py-1 ${colors.text} bg-white bg-opacity-20 rounded hover:bg-opacity-30 transition-colors`}
+          >
+            + Substep
+          </button>
+        )}
+        
+        {viewMode === 'low-level' && step.type === 'process' && onViewSubsteps && (
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              onViewSubsteps(step.id);
+            }}
+            className={`${viewMode === 'low-level' ? 'text-xs px-1 py-0.5' : 'text-xs px-2 py-1'} ${colors.text} bg-white bg-opacity-20 rounded hover:bg-opacity-30 transition-colors`}
+            title={`View ${step.subSteps?.length || 0} substep(s)`}
+          >
+            <svg className="h-3 w-3 inline-block" fill="currentColor" viewBox="0 0 20 20">
+              <path fillRule="evenodd" d="M3 3a1 1 0 011-1h12a1 1 0 011 1v3a1 1 0 01-.293.707L12 11.414V15a1 1 0 01-.293.707l-2 2A1 1 0 018 17v-5.586L3.293 6.707A1 1 0 013 6V3z" clipRule="evenodd" />
+            </svg>
+          </button>
+        )}
+      </div>
 
     </div>
   );

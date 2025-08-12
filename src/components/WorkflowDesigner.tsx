@@ -1,8 +1,9 @@
 'use client';
 
 import { useState, useEffect, useMemo } from 'react';
-import { Workflow, WorkflowStep as WorkflowStepType, StepType, ViewMode } from '@/types/workflow';
+import { Workflow, WorkflowStep as WorkflowStepType, StepType, ViewMode, SubStep } from '@/types/workflow';
 import WorkflowStep from './WorkflowStep';
+import SubstepView from './SubstepView';
 import { 
   getCoordinatesForStepGroup, 
   getComponentType, 
@@ -25,6 +26,7 @@ export default function WorkflowDesigner({ skuId, skuName }: WorkflowDesignerPro
     connections: [],
   });
   const [viewMode, setViewMode] = useState<ViewMode>('high-level');
+  const [currentParentStep, setCurrentParentStep] = useState<WorkflowStepType | null>(null);
   const [selectedStep, setSelectedStep] = useState<WorkflowStepType | null>(null);
   const [showAddStepModal, setShowAddStepModal] = useState(false);
   const [currentStepGroup, setCurrentStepGroup] = useState(1);
@@ -315,6 +317,116 @@ export default function WorkflowDesigner({ skuId, skuName }: WorkflowDesignerPro
     saveWorkflow(updatedWorkflow);
   };
 
+  const handleAddSubstep = (parentStepId: string) => {
+    const parentStep = workflow.steps.find(s => s.id === parentStepId);
+    if (!parentStep) return;
+    
+    const substepName = prompt(`Enter name for substep:`, `Substep ${(parentStep.subSteps?.length || 0) + 1}`);
+    if (!substepName) return;
+    
+    const substepDescription = prompt('Enter description for this substep (optional):', '');
+    
+    const newSubstep: SubStep = {
+      id: `${Date.now()}-substep`,
+      name: substepName,
+      type: 'process',
+      description: substepDescription || '',
+      position: { 
+        x: 100 + ((parentStep.subSteps?.length || 0) * 200), 
+        y: 200 
+      },
+      parentStepId,
+      subStepNumber: (parentStep.subSteps?.length || 0) + 1,
+      inputs: [],
+      outputs: [],
+    };
+    
+    const updatedSteps = workflow.steps.map(s =>
+      s.id === parentStepId
+        ? { ...s, subSteps: [...(s.subSteps || []), newSubstep] }
+        : s
+    );
+    const updatedWorkflow = { ...workflow, steps: updatedSteps };
+    saveWorkflow(updatedWorkflow);
+  };
+
+  const handleViewSubsteps = (parentStepId: string) => {
+    const parentStep = workflow.steps.find(s => s.id === parentStepId);
+    if (parentStep) {
+      setCurrentParentStep(parentStep);
+      setViewMode('substep');
+    }
+  };
+
+  const handleDeleteSubstep = (substepId: string) => {
+    if (!currentParentStep) return;
+    
+    const updatedSteps = workflow.steps.map(s =>
+      s.id === currentParentStep.id
+        ? { ...s, subSteps: s.subSteps?.filter(sub => sub.id !== substepId) }
+        : s
+    );
+    const updatedWorkflow = { ...workflow, steps: updatedSteps };
+    saveWorkflow(updatedWorkflow);
+    
+    // Update current parent step
+    const updatedParent = updatedSteps.find(s => s.id === currentParentStep.id);
+    if (updatedParent) {
+      setCurrentParentStep(updatedParent);
+    }
+  };
+
+  const handleEditSubstep = (substep: SubStep) => {
+    const newName = prompt('Edit substep name:', substep.name);
+    if (!newName || !currentParentStep) return;
+    
+    const newDescription = prompt('Edit substep description:', substep.description || '');
+    
+    const updatedSteps = workflow.steps.map(s =>
+      s.id === currentParentStep.id
+        ? {
+            ...s,
+            subSteps: s.subSteps?.map(sub =>
+              sub.id === substep.id
+                ? { ...sub, name: newName, description: newDescription || '' }
+                : sub
+            ),
+          }
+        : s
+    );
+    const updatedWorkflow = { ...workflow, steps: updatedSteps };
+    saveWorkflow(updatedWorkflow);
+    
+    // Update current parent step
+    const updatedParent = updatedSteps.find(s => s.id === currentParentStep.id);
+    if (updatedParent) {
+      setCurrentParentStep(updatedParent);
+    }
+  };
+
+  const handleSubstepPositionChange = (substepId: string, newPosition: { x: number; y: number }) => {
+    if (!currentParentStep) return;
+    
+    const updatedSteps = workflow.steps.map(s =>
+      s.id === currentParentStep.id
+        ? {
+            ...s,
+            subSteps: s.subSteps?.map(sub =>
+              sub.id === substepId ? { ...sub, position: newPosition } : sub
+            ),
+          }
+        : s
+    );
+    const updatedWorkflow = { ...workflow, steps: updatedSteps };
+    saveWorkflow(updatedWorkflow);
+    
+    // Update current parent step
+    const updatedParent = updatedSteps.find(s => s.id === currentParentStep.id);
+    if (updatedParent) {
+      setCurrentParentStep(updatedParent);
+    }
+  };
+
   const exportWorkflow = () => {
     const dataStr = JSON.stringify(workflow, null, 2);
     const dataUri = 'data:application/json;charset=utf-8,' + encodeURIComponent(dataStr);
@@ -379,6 +491,14 @@ export default function WorkflowDesigner({ skuId, skuName }: WorkflowDesignerPro
               >
                 Low-Level
               </button>
+              {currentParentStep && (
+                <button
+                  onClick={() => setViewMode('substep')}
+                  className={`px-3 py-1 rounded ${viewMode === 'substep' ? 'bg-white text-blue-600 shadow-sm' : 'text-gray-600 hover:text-gray-900'} transition-all`}
+                >
+                  Substeps
+                </button>
+              )}
             </div>
 
             <div className="flex items-center space-x-2 bg-gray-100 rounded-lg px-2 py-1">
@@ -435,7 +555,20 @@ export default function WorkflowDesigner({ skuId, skuName }: WorkflowDesignerPro
               position: 'relative',
             }}
           >
-            {workflow.steps.length === 0 ? (
+            {viewMode === 'substep' && currentParentStep ? (
+              <SubstepView
+                parentStep={currentParentStep}
+                substeps={currentParentStep.subSteps || []}
+                onAddSubstep={() => handleAddSubstep(currentParentStep.id)}
+                onDeleteSubstep={handleDeleteSubstep}
+                onEditSubstep={handleEditSubstep}
+                onPositionChange={handleSubstepPositionChange}
+                onBack={() => {
+                  setViewMode('high-level');
+                  setCurrentParentStep(null);
+                }}
+              />
+            ) : workflow.steps.length === 0 ? (
               <div className="flex flex-col items-center justify-center h-full min-h-[400px] text-center">
                 <svg className="h-16 w-16 text-gray-400 mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 3v2m6-2v2M9 19v2m6-2v2M5 9H3m2 6H3m18-6h-2m2 6h-2M7 19h10a2 2 0 002-2V7a2 2 0 00-2-2H7a2 2 0 00-2 2v10a2 2 0 002 2zM9 9h6v6H9V9z" />
@@ -497,6 +630,8 @@ export default function WorkflowDesigner({ skuId, skuName }: WorkflowDesignerPro
                         onPositionChange={handlePositionChange}
                         showArrow={viewMode === 'high-level' && index < filteredSteps.length - 1}
                         customSize={customSize}
+                        onAddSubstep={handleAddSubstep}
+                        onViewSubsteps={handleViewSubsteps}
                       />
                     );
                   })}
@@ -586,7 +721,6 @@ export default function WorkflowDesigner({ skuId, skuName }: WorkflowDesignerPro
                         // to Intermediate (straight horizontal line)
                         const interStep = workflow.steps.find(s => s.name.includes('Intermed.output') && s.stepNumber === step.stepNumber);
                         if (interStep) {
-                          const interHeight = customCoordinates?.intermediate?.height || 80;
                           arrows.push(
                             <line
                               key={`arrow-inter-${step.id}`}
